@@ -1,7 +1,9 @@
-name: Siradisi Muzik APK Build
+name: Build & Deploy LiquidPulse
 
 on:
   push:
+    branches: [ main, master ]
+  pull_request:
     branches: [ main, master ]
   workflow_dispatch:
 
@@ -9,42 +11,79 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          distribution: temurin
-          java-version: "17"
+          node-version: '20'
 
-      - uses: android-actions/setup-android@v3
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.7"
-
-      - name: Derle ve log tut
+      - name: Validate HTML structure
+        id: validate
         run: |
-          gradle assembleDebug --stacktrace --info 2>&1 | tee build.log
-          echo "BUILD_EXIT=${PIPESTATUS[0]}" >> $GITHUB_ENV
+          echo "=== LiquidPulse Build Log ===" > build.log
+          echo "Date: $(date)" >> build.log
+          echo "Commit: ${{ github.sha }}" >> build.log
+          echo "" >> build.log
+          
+          if [ ! -f index.html ]; then
+            echo "ERROR: index.html bulunamadı!" >> build.log
+            exit 1
+          fi
+          
+          if grep -q "LiquidPulse" index.html; then
+            echo "✓ App title bulundu" >> build.log
+          else
+            echo "WARNING: App title eksik" >> build.log
+          fi
+          
+          if grep -q "liquid-glass" index.html; then
+            echo "✓ Liquid glass CSS bulundu" >> build.log
+          else
+            echo "WARNING: Liquid glass class eksik" >> build.log
+          fi
+          
+          if grep -q "full-player" index.html; then
+            echo "✓ Full player component bulundu" >> build.log
+          else
+            echo "ERROR: Full player eksik" >> build.log
+            exit 1
+          fi
+          
+          SIZE=$(wc -c < index.html)
+          echo "index.html boyutu: $SIZE bytes" >> build.log
+          
+          echo "" >> build.log
+          echo "=== Build başarılı ===" >> build.log
+          echo "Build completed at $(date)" >> build.log
 
-      - name: APK yükle (başarılıysa)
-        if: env.BUILD_EXIT == '0'
-        uses: actions/upload-artifact@v4
-        with:
-          name: siradisi-muzik-apk
-          path: app/build/outputs/apk/debug/*.apk
-          retention-days: 30
-
-      - name: build.log yükle (her durumda)
+      - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: build-log
           path: build.log
-          retention-days: 30
+          retention-days: 7
 
-      - name: Hata varsa bildir
-        if: env.BUILD_EXIT != '0'
+      - name: Create dist folder
         run: |
-          echo "::error::Derleme başarısız oldu. build.log artifact'ına bak."
-          exit 1
+          mkdir -p dist
+          cp index.html dist/
+          cp README.md dist/ 2>/dev/null || true
+          echo "dist hazırlandı"
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: liquidpulse-dist
+          path: dist/
+          retention-days: 14
+
+      - name: Deploy to GitHub Pages
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        uses: peaceiris/actions-gh-pages@v3
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          force_orphan: true
