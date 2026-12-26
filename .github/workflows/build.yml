@@ -1,35 +1,50 @@
-name: APK derle
+name: Siradisi Muzik APK Build
+
 on:
   push:
+    branches: [ main, master ]
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Zip'i aç
-        run: unzip -o halka-muzik.zip -d proje
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
-      - name: Derle
+          gradle-version: "8.7"
+
+      - name: Derle ve log tut
         run: |
-          set -o pipefail
-          cd proje
-          gradle assembleDebug --stacktrace 2>&1 | tee ../build.log
-      - name: APK
-        if: success()
+          gradle assembleDebug --stacktrace --info 2>&1 | tee build.log
+          echo "BUILD_EXIT=${PIPESTATUS[0]}" >> $GITHUB_ENV
+
+      - name: APK yükle (başarılıysa)
+        if: env.BUILD_EXIT == '0'
         uses: actions/upload-artifact@v4
         with:
-          name: halka-muzik-apk
-          path: proje/app/build/outputs/apk/debug/app-debug.apk
-      - name: Günlük
+          name: siradisi-muzik-apk
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 30
+
+      - name: build.log yükle (her durumda)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: build-log
           path: build.log
+          retention-days: 30
+
+      - name: Hata varsa bildir
+        if: env.BUILD_EXIT != '0'
+        run: |
+          echo "::error::Derleme başarısız oldu. build.log artifact'ına bak."
+          exit 1
